@@ -37,16 +37,43 @@ struct WaitingSession: Equatable, Identifiable {
     var id: String { reason.rawValue + "/" + name }
 }
 
+/// The agents the work graph tells apart, from the bottom of the stack up. The raw value is the
+/// exporter's `agent` label. Everything else counts as other.
+enum CodingAgent: String, CaseIterable {
+    case claude, codex, opencode, pi, other
+
+    var name: String {
+        switch self {
+        case .claude: return "Claude Code"
+        case .codex: return "Codex"
+        case .opencode: return "OpenCode"
+        case .pi: return "Pi"
+        case .other: return "Other"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .claude: return "sparkles"
+        case .codex: return "chevron.left.forwardslash.chevron.right"
+        case .opencode: return "terminal"
+        case .pi: return "function"
+        case .other: return "ellipsis"
+        }
+    }
+}
+
 /// Coding-agent metrics written by agent-exporter and stored by Beszel as custom metrics.
 /// Every session is in exactly one status, so the four counts add up to all sessions.
 struct AgentStats: Equatable {
     var working = 0
+    /// `working` split by agent, in CodingAgent's order.
+    var workingByAgent: [Int] = []
     var needsYou = 0
     var yourTurn = 0
     var stale = 0
     var needsYouSessions: [WaitingSession] = []
     var yourTurnSessions: [NamedSession] = []
-    var sessions = 0
     var sessionBytes = 0.0
     var staleBytes = 0.0
     var runaway = 0
@@ -64,12 +91,20 @@ struct AgentStats: Equatable {
         keyTail.split(separator: "_").joined(separator: " ")
     }
 
+    /// Working sessions in CodingAgent's order. Whatever the named agents leave of the total is
+    /// other, which is all of it when the exporter is too old to send the split.
+    static func workingByAgent(_ stats: [String: Double]) -> [Double] {
+        let named = CodingAgent.allCases.dropLast().map { stats["agent_working_sessions_" + $0.rawValue] ?? 0 }
+        return named + [max(0, (stats["agent_sessions_working"] ?? 0) - named.reduce(0, +))]
+    }
+
     /// Returns nil when the record holds no agent-exporter series.
     static func parse(_ stats: [String: Double]) -> AgentStats? {
         guard stats.keys.contains(where: { $0.hasPrefix("agent_") }) else { return nil }
         var s = AgentStats()
         func int(_ key: String) -> Int { Int((stats[key] ?? 0).rounded()) }
         s.working = int("agent_sessions_working")
+        s.workingByAgent = workingByAgent(stats).map { Int($0.rounded()) }
         s.needsYou = int("agent_sessions_needs_you")
         s.yourTurn = int("agent_sessions_your_turn")
         s.stale = int("agent_sessions_stale")
@@ -88,8 +123,6 @@ struct AgentStats: Equatable {
             } else if key.hasPrefix(yourTurnPrefix) {
                 s.yourTurnSessions.append(NamedSession(name: displayName(key.dropFirst(yourTurnPrefix.count)),
                                                        seconds: Int(value.rounded())))
-            } else if key.hasPrefix("agent_processes_") {
-                s.sessions += Int(value.rounded())
             } else if key.hasPrefix("agent_memory_bytes_") {
                 s.sessionBytes += value
             }

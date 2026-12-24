@@ -164,7 +164,8 @@ func pixel(_ image: NSImage, _ x: Int, _ yFromBottom: Int) -> NSColor {
     return rep.colorAt(x: x * s, y: rep.pixelsHigh - 1 - yFromBottom * s)!.usingColorSpace(.sRGB)!
 }
 // The rendered pixel goes through a colour-space round trip, so match it to the nearest palette colour.
-let palette = StatusImage.pressureColors + [StatusImage.memAreaColor, StatusImage.boxColor, StatusImage.cpuColor, StatusImage.workColor]
+let palette = StatusImage.pressureColors + [StatusImage.memAreaColor, StatusImage.boxColor, StatusImage.cpuColor]
+    + CodingAgent.allCases.map(StatusImage.agentColor)
 func same(_ a: NSColor, _ b: NSColor) -> Bool {
     func d(_ x: NSColor, _ y: NSColor) -> CGFloat {
         let x = x.usingColorSpace(.sRGB)!, y = y.usingColorSpace(.sRGB)!
@@ -184,13 +185,30 @@ expect(same(pixel(noData, 30, 3), StatusImage.memAreaColor), "no pressure data d
 // Bars reach the bottom edge with no dark row under them; zero draws nothing; corners stay cut.
 // Work columns two minutes apart, starting on a 16-minute block boundary.
 func workColumns(_ counts: [Double], from minute: Int = 29_000_000) -> [WorkScale.Column] {
-    counts.enumerated().map { WorkScale.Column(minute: minute + 2 * $0.offset, count: $0.element) }
+    counts.enumerated().map { WorkScale.Column(minute: minute + 2 * $0.offset, byAgent: only(.opencode, $0.element)) }
 }
+func only(_ agent: CodingAgent, _ count: Double) -> [Double] { CodingAgent.allCases.map { $0 == agent ? count : 0 } }
 let busyWork = StatusImage.make([], work: workColumns(Array(repeating: 3, count: 34)), counts: nil, appearance: NSAppearance(named: .darkAqua)!)
 let idleWork = StatusImage.make([], work: workColumns(Array(repeating: 0, count: 34)), counts: nil, appearance: NSAppearance(named: .darkAqua)!)
 func purple(_ c: NSColor) -> Bool { c.alphaComponent > 0.9 && c.blueComponent > 0.7 && c.redComponent > 0.35 && c.greenComponent < 0.6 }
 expect(purple(pixel(busyWork, 10, 0)), "work bar must reach the bottom row, got \(pixel(busyWork, 10, 0))")
 expect(!purple(pixel(idleWork, 10, 0)), "zero sessions must draw no bar")
+// Agents stack in one fixed order, each in its own colour, and the stack is as tall as their sum.
+// One session each: the graph's top is 5, so each layer is a fifth of the box. Column 14 is clear
+// of the W label and the corner number.
+let mixed = StatusImage.make([], work: (0..<34).map { WorkScale.Column(minute: 29_000_000 + 2 * $0, byAgent: [1, 1, 1, 1, 1]) },
+                             counts: nil, appearance: NSAppearance(named: .darkAqua)!)
+for (i, agent) in CodingAgent.allCases.enumerated() {
+    let y = StatusImage.row(Double(i) * 20 + 10, height: Int(StatusImage.height))
+    expect(same(pixel(mixed, 14, y), StatusImage.agentColor(agent)), "\(agent) layer, got \(pixel(mixed, 14, y))")
+}
+// An agent with no sessions leaves no gap: Codex alone starts at the bottom row and Pi sits on it.
+let pair = StatusImage.make([], work: (0..<34).map { WorkScale.Column(minute: 29_000_000 + 2 * $0, byAgent: [0, 1, 0, 2, 0]) },
+                            counts: nil, appearance: NSAppearance(named: .darkAqua)!)
+let codexTop = StatusImage.row(20, height: Int(StatusImage.height))
+expect(same(pixel(pair, 10, 0), StatusImage.agentColor(.codex)) && same(pixel(pair, 10, codexTop), StatusImage.agentColor(.codex)),
+       "Codex layer")
+expect(same(pixel(pair, 10, codexTop + 1), StatusImage.agentColor(.pi)), "Pi starts right above Codex")
 expect(pixel(busyWork, 0, 0).alphaComponent < 0.1 && pixel(busyWork, 33, 0).alphaComponent < 0.1, "bottom corners stay cut")
 expect(same(pixel(rising, 3, 0), StatusImage.pressureColors[0]), "RAM area reaches the bottom row, got \(pixel(rising, 3, 0))")
 // Scrolling, not redrawing: one more point moves every column left by one and changes none of them.
@@ -201,12 +219,13 @@ let before = StatusImage.columns(series, count: width)
 let after = StatusImage.columns(Array((series + [55]).suffix(LiveMetricsService.capacity)), count: width)
 expect(Array(after.prefix(width - 1)) == Array(before.suffix(width - 1)) && after.last! == 55, "live graph redraws its history")
 // Work columns are two fixed minutes each: a new minute never changes a finished column.
-let workMinutes = ["2026-11-01 08:50": 2.0, "2026-11-01 08:51": 4, "2026-11-01 08:52": 6]
+let workMinutes = ["2026-11-01 08:50": only(.claude, 2), "2026-11-01 08:51": only(.codex, 4), "2026-11-01 08:52": only(.claude, 6)]
 expect(WorkScale.columns(perMinute: workMinutes).map(\.count) == [3, 6], "work columns \(WorkScale.columns(perMinute: workMinutes))")
+expect(WorkScale.columns(perMinute: workMinutes)[0].byAgent == [1, 2, 0, 0, 0], "each agent averages on its own")
 expect(WorkScale.columns(perMinute: workMinutes).map(\.minute) == [29_892_050, 29_892_052], "column start minutes (UTC)")
-var workLater = workMinutes; workLater["2026-11-01 08:53"] = 10
+var workLater = workMinutes; workLater["2026-11-01 08:53"] = only(.claude, 10)
 expect(WorkScale.columns(perMinute: workLater).map(\.count) == [3, 8], "a new minute only changes the newest column")
-let workHour = Dictionary(uniqueKeysWithValues: (0..<90).map { (String(format: "2026-11-01 %02d:%02d", 7 + $0 / 60, $0 % 60), Double($0)) })
+let workHour = Dictionary(uniqueKeysWithValues: (0..<90).map { (String(format: "2026-11-01 %02d:%02d", 7 + $0 / 60, $0 % 60), only(.claude, Double($0))) })
 expect(WorkScale.columns(perMinute: workHour).count == width, "work graph holds one column per pixel")
 // The work graph's median steps: one per 16-minute block (8 columns), cyan, fixed in clock time.
 let stepWork = workColumns((0..<34).map { Double($0 < 8 ? 1 : $0 < 16 ? 2 : $0 < 24 ? 3 : 4) })  // top 5
@@ -221,7 +240,7 @@ expect(WorkScale.latestMedian(stepWork) == 4 && WorkScale.summary(stepWork.map(\
 let digit = StatusImage.labelFace.topRightPoints("4", right: StatusImage.graphWidth - 2, top: StatusImage.height - 1)
 expect(digit.allSatisfy { pixel(stepImage, $0.0, $0.1).brightnessComponent > 0.85 }, "corner number is not the latest median")
 // A new column scrolls the steps one pixel and changes no finished block's step.
-let stepLater = Array((stepWork + [WorkScale.Column(minute: stepWork.last!.minute + 2, count: 4)]).suffix(34))
+let stepLater = Array((stepWork + [WorkScale.Column(minute: stepWork.last!.minute + 2, byAgent: only(.opencode, 4))]).suffix(34))
 expect(Array(WorkScale.medianSteps(stepLater).prefix(33)) == Array(WorkScale.medianSteps(stepWork).suffix(33)),
        "finished median steps changed when a new column arrived")
 // Out-of-range pressure never traps: huge values clamp to critical, NaN and negatives draw grey.

@@ -2,14 +2,13 @@ import SwiftUI
 
 /// Colours shared by the menu bar and the dropdown.
 enum StatusColors {
-    static let working = Color(nsColor: StatusImage.workColor)
     static let needsYou = Color(nsColor: StatusImage.needsYouColor)
     static let yourTurn = Color(nsColor: StatusImage.yourTurnColor)
     static let stale = Color(nsColor: StatusImage.staleColor)
 }
 
 /// The Agents section: who needs you, which of your turns have waited longest, then how busy the
-/// agents are and how many sessions are stale. Hover a row for what its status means.
+/// agents are, one coloured row per agent, and how many sessions are stale. Hover a row for what its status means.
 struct AgentsMenuView: View {
     let systemName: String
     let stats: AgentStats
@@ -21,6 +20,7 @@ struct AgentsMenuView: View {
     static func height(for stats: AgentStats) -> CGFloat {
         var rows: CGFloat = 5  // needs you, your turn, working, stale, runaway
         if stats.ollamaUp != nil { rows += 1 }
+        rows += CGFloat(CodingAgent.allCases.count)
         var captions = CGFloat(stats.needsYouSessions.count + min(stats.yourTurnSessions.count, shownTurns))
         if stats.yourTurn > min(stats.yourTurnSessions.count, shownTurns) { captions += 1 }
         return 30 + rows * rowHeight + captions * captionHeight + 6
@@ -48,8 +48,11 @@ struct AgentsMenuView: View {
             if stats.yourTurn > min(stats.yourTurnSessions.count, Self.shownTurns) {
                 caption("… \(stats.yourTurn - min(stats.yourTurnSessions.count, Self.shownTurns)) more, oldest first")
             }
-            row("W · Working", "\(stats.working)", dot: StatusColors.working,
-                help: "Mid-turn: thinking or running a tool. The work graph shows the last 68 minutes.")
+            row("W · Working", "\(stats.working)",
+                help: "Mid-turn: thinking or running a tool. The work graph stacks the agents over the last 68 minutes.")
+            ForEach(Array(zip(CodingAgent.allCases, stats.workingByAgent)), id: \.0) { agent, count in
+                agentRow(agent, count)
+            }
             row("Stale, over a day", "\(stats.stale) · \(AgentStats.bytes(stats.staleBytes))", dot: StatusColors.stale,
                 help: "No activity for over a day. Safe to close; the memory they hold is shown.")
             row("Runaway processes",
@@ -82,6 +85,20 @@ struct AgentsMenuView: View {
         .cornerRadius(4)
         .padding(.horizontal, emphasized ? -6 : 0)
         .help(help ?? "")
+    }
+
+    private func agentRow(_ agent: CodingAgent, _ count: Int) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(Color(nsColor: StatusImage.agentColor(agent))).frame(width: 8, height: 8)
+            Image(systemName: agent.symbol).font(.system(size: 10)).frame(width: 16)
+            Text(agent.name)
+            Spacer()
+            Text("\(count)").monospacedDigit()
+        }
+        .font(.system(size: 12))
+        .foregroundColor(count > 0 ? .primary : .secondary)
+        .padding(.leading, 12)
+        .frame(height: Self.rowHeight)
     }
 
     private func caption(_ text: String, _ trailing: String? = nil) -> some View {

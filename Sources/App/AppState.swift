@@ -194,13 +194,14 @@ final class AppState {
             // Refetch the hour of history only when a new minute has been stored.
             let key = latest.sorted().joined(separator: ",")
             if key != workHistoryKey {
-                var perMinute: [String: Double] = [:]
+                var perMinute: [String: [Double]] = [:]
                 for id in mapped.keys {
                     let rows = (try? await service.fetchCustomStatsHistory(
                         systemID: id, limit: Int(StatusImage.graphWidth) * WorkScale.minutesPerColumn)) ?? []
                     for row in rows {
                         let minute = String((row.created ?? "").prefix(16))
-                        perMinute[minute, default: 0] += row.stats["agent_sessions_working"] ?? 0
+                        let counts = AgentStats.workingByAgent(row.stats)
+                        perMinute[minute] = perMinute[minute].map { zip($0, counts).map(+) } ?? counts
                     }
                 }
                 guard !Task.isCancelled else { return }

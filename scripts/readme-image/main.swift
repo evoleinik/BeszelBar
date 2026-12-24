@@ -17,10 +17,17 @@ let graphs = [
     StatusGraph(label: "air", cpu: wave(16, 9, 34, 0.45, 1), mem: wave(70, 2, 34, 0.08),
                 pressure: Array(repeating: 0, count: 22) + Array(repeating: 1, count: 12)),
 ]
-let counts: [Double] = [2, 3, 2, 3, 3, 2, 3, 2, 4, 5, 4, 5, 5, 4, 6, 5, 4, 7, 6, 8, 7, 6, 7, 8, 7, 5, 6, 5, 4, 5, 5, 4, 5, 4]
+/// Working sessions per column: Claude, Codex, OpenCode, Pi, other.
+let perAgent: [[Double]] = [
+    [2, 2, 2, 3, 3, 3, 3, 3, 2, 2, 3, 2, 3, 3, 3, 3, 3, 4, 3, 3, 2, 2, 2, 2, 3, 2, 2, 2, 3, 3, 3, 4, 2, 2],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 5, 5, 5, 5, 5],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+]
+let sessions = (0..<34).map { i in perAgent.map { $0[i] } }
 let first = 29_892_048 + 4  // two columns into a 16-minute block, as a live graph usually is
-var work: [WorkScale.Column] = []
-for (i, c) in counts.enumerated() { work.append(WorkScale.Column(minute: first + 2 * i, count: c)) }
+let work = sessions.enumerated().map { WorkScale.Column(minute: first + 2 * $0.offset, byAgent: $0.element) }
 let item = StatusImage.make(graphs, work: work, counts: StatusCounts(working: 4, needsYou: 1, yourTurn: 18, stale: 104),
                             appearance: NSAppearance(named: .darkAqua)!)
 let menuBar = NSColor(srgbRed: 0.13, green: 0.13, blue: 0.14, alpha: 1)

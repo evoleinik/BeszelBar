@@ -28,10 +28,12 @@ enum WorkScale {
     static let minutesPerColumn = 2
     static let minutesPerBlock = 16  // one median step; 68 minutes on screen shows 4 and a sliver
 
-    /// One column of the work graph: when it starts (minutes since 1970, UTC) and its mean count.
+    /// One column of the work graph: when it starts (minutes since 1970, UTC) and its mean count
+    /// per agent, in CodingAgent's order.
     struct Column: Equatable {
         let minute: Int
-        let count: Double
+        let byAgent: [Double]
+        var count: Double { byAgent.reduce(0, +) }
     }
 
     private static let minuteFormat: DateFormatter = {
@@ -42,19 +44,22 @@ enum WorkScale {
         return f
     }()
 
-    /// Per-minute counts ("2026-11-01 08:52", UTC -> sessions) as one mean per two-minute column,
+    /// Per-minute counts ("2026-11-01 08:52", UTC -> sessions per agent) as one mean per two-minute column,
     /// oldest first, one per graph column. Columns start on even minutes, so a finished column
     /// never changes as new minutes arrive.
-    static func columns(perMinute: [String: Double]) -> [Column] {
-        var sums: [Int: (total: Double, n: Double)] = [:]
-        for (key, count) in perMinute {
+    static func columns(perMinute: [String: [Double]]) -> [Column] {
+        var minutes: [Int: [[Double]]] = [:]
+        for (key, counts) in perMinute {
             guard let date = minuteFormat.date(from: String(key.prefix(16))) else { continue }
             let minute = Int(date.timeIntervalSince1970) / 60
-            let start = minute - minute % minutesPerColumn
-            sums[start, default: (0, 0)].total += count
-            sums[start, default: (0, 0)].n += 1
+            minutes[minute - minute % minutesPerColumn, default: []].append(counts)
         }
-        return sums.keys.sorted().suffix(Int(StatusImage.graphWidth)).map { Column(minute: $0, count: sums[$0]!.total / sums[$0]!.n) }
+        return minutes.keys.sorted().suffix(Int(StatusImage.graphWidth)).map { start in
+            let rows = minutes[start]!
+            return Column(minute: start, byAgent: CodingAgent.allCases.indices.map { agent in
+                rows.reduce(0) { $0 + $1[agent] } / Double(rows.count)
+            })
+        }
     }
 
     /// For each column, the median of its 16-minute block, in percent of the graph's top. Blocks
@@ -104,7 +109,15 @@ enum StatusImage {
     static let needsYouColor = NSColor(srgbRed: 0.94, green: 0.62, blue: 0.15, alpha: 1)
     static let yourTurnColor = NSColor(srgbRed: 0.39, green: 0.60, blue: 0.13, alpha: 1)
     static let staleColor = NSColor(srgbRed: 0.53, green: 0.53, blue: 0.50, alpha: 1)
-    static let workColor = NSColor(srgbRed: 0.50, green: 0.47, blue: 0.87, alpha: 1)
+    /// One colour per agent in the work graph and the dropdown.
+    static func agentColor(_ agent: CodingAgent) -> NSColor { agentColors[agent]! }
+    private static let agentColors: [CodingAgent: NSColor] = [
+        .claude: NSColor(srgbRed: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255, alpha: 1),    // orange
+        .codex: NSColor(srgbRed: 0x35 / 255, green: 0xB3 / 255, blue: 0x7E / 255, alpha: 1),     // green
+        .opencode: NSColor(srgbRed: 0x80 / 255, green: 0x78 / 255, blue: 0xDE / 255, alpha: 1),  // purple
+        .pi: NSColor(srgbRed: 0xE5 / 255, green: 0x6B / 255, blue: 0xA8 / 255, alpha: 1),        // pink
+        .other: NSColor(srgbRed: 0xA3 / 255, green: 0xA3 / 255, blue: 0x9C / 255, alpha: 1),     // grey
+    ]
     static let bigFont = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
     static let letterFont = NSFont.systemFont(ofSize: 9, weight: .semibold)
     static let cpuColor = NSColor(srgbRed: 0x6C / 255, green: 0xD4 / 255, blue: 0xFF / 255, alpha: 1)  // cyan line
@@ -182,7 +195,7 @@ enum StatusImage {
                     pixelBox(box)
                     let counts = work.map(\.count)
                     drawGrid(top: WorkScale.top(counts), in: box)
-                    pixelBars(WorkScale.percent(counts), in: box, color: workColor)
+                    pixelStacks(work, top: WorkScale.top(counts), in: box)
                     // The median of each 16-minute block as a cyan step line, the CPU lines' colour.
                     pixelLine(WorkScale.medianSteps(work), in: box, color: cpuColor)
                     pixelBox(box, color: nil)
@@ -271,6 +284,25 @@ enum StatusImage {
             if let tints { memColor(tints[col] ?? nil).setFill() }
             let top = row(value, height: Int(box.height))
             NSRect(x: box.minX + CGFloat(col), y: box.minY, width: 1, height: CGFloat(top + 1)).fill()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// The working sessions of each column, stacked by agent from the bottom edge. A layer's top is
+    /// the row of the running sum, so the whole stack is as tall as one bar for the total.
+    private static func pixelStacks(_ work: [WorkScale.Column], top: Int, in box: NSRect) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current?.shouldAntialias = false
+        for (col, column) in columns(work, count: Int(box.width)).enumerated() {
+            guard let column else { continue }
+            var sum = 0.0, y = 0
+            for (agent, count) in zip(CodingAgent.allCases, column.byAgent) where count > 0 {
+                sum += count
+                let end = row(sum / Double(top) * 100, height: Int(box.height)) + 1
+                agentColor(agent).setFill()
+                NSRect(x: box.minX + CGFloat(col), y: box.minY + CGFloat(y), width: 1, height: CGFloat(end - y)).fill()
+                y = end
+            }
         }
         NSGraphicsContext.restoreGraphicsState()
     }
