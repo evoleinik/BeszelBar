@@ -6,9 +6,9 @@ A fork of [BeszelBar](https://github.com/Loriage/BeszelBar) by Loriage that puts
 of your servers and Macs in the menu bar, and shows which coding-agent sessions need you. The agent
 counts come from [agent-exporter](https://github.com/evoleinik/agent-exporter).
 
-![The menu bar: live CPU and RAM per machine, working agents over the last hour, 1 session needs you, 18 are your turn](docs/menu-bar.png)
+![The menu bar: live CPU and RAM per machine, working agents over the last hour, no session needs you, 26 are your turn](docs/menu-bar.png)
 
-*Drawn by the app's own code from sample data (`scripts/render-readme-images.sh`).*
+*A real screenshot, enlarged six times. The N count turns into an amber pill when a session needs you.*
 
 Left to right: one graph per machine (cyan CPU line, RAM area coloured by memory pressure), W for
 working agent sessions over the last hour, stacked by agent, with their load average, then N for sessions

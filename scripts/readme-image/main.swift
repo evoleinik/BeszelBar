@@ -1,4 +1,4 @@
-// Draws the README and social-preview images with the app's own drawing code and fixed sample
+// Draws the social-preview images with the app's own drawing code and fixed sample
 // data, so they can be rebuilt after any visual change. Run: scripts/render-readme-images.sh
 import AppKit
 
@@ -69,7 +69,6 @@ func social(title: String, line: String) -> NSImage {
 }
 
 let out = CommandLine.arguments[1]
-save(strip(scale: 6), out + "/menu-bar.png")
 save(social(title: "BeszelBar, agents fork",
             line: "Live pixel graphs for your servers and Macs, and the coding-agent sessions that need you."),
      out + "/social-beszelbar.png")

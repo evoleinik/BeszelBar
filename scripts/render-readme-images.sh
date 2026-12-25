@@ -1,6 +1,6 @@
 #!/bin/bash
-# Draws docs/menu-bar.png and the two social-preview images with the app's own drawing code.
-# Runs on a Mac. The social previews are uploaded by hand in each repo's Settings.
+# Draws the two social-preview images with the app's own drawing code.
+# docs/menu-bar.png is a real screenshot, so this leaves it alone. Runs on a Mac. The social previews are uploaded by hand in each repo's Settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
