@@ -97,8 +97,6 @@ expect(worst?.pressure == 2, "window pressure \(String(describing: worst?.pressu
 // Work graph: counts scale to at least 5 sessions, or the hour's peak.
 expect(WorkScale.percent([1, 2, 5]) == [20, 40, 100], "work scale \(WorkScale.percent([1, 2, 5]))")
 expect(WorkScale.percent([2, 10]) == [20, 100], "work scale peak")
-expect(WorkScale.summary([1, 4, 2, 5, 3]) == WorkScale.Summary(max: 5, median: 3, now: 3), "summary \(WorkScale.summary([1, 4, 2, 5, 3]))")
-expect(WorkScale.summary([]) == WorkScale.Summary(max: 0, median: 0, now: 0), "empty summary")
 expect(WorkScale.top([1, 3]) == 5 && WorkScale.top([2, 7.2]) == 8, "scale top \(WorkScale.top([2, 7.2]))")
 
 // Attention: N gets a pill only above zero; more digits take more room.
@@ -227,22 +225,50 @@ var workLater = workMinutes; workLater["2026-11-01 08:53"] = only(.claude, 10)
 expect(WorkScale.columns(perMinute: workLater).map(\.count) == [3, 8], "a new minute only changes the newest column")
 let workHour = Dictionary(uniqueKeysWithValues: (0..<90).map { (String(format: "2026-11-01 %02d:%02d", 7 + $0 / 60, $0 % 60), only(.claude, Double($0))) })
 expect(WorkScale.columns(perMinute: workHour).count == width, "work graph holds one column per pixel")
-// The work graph's median steps: one per 16-minute block (8 columns), cyan, fixed in clock time.
-let stepWork = workColumns((0..<34).map { Double($0 < 8 ? 1 : $0 < 16 ? 2 : $0 < 24 ? 3 : 4) })  // top 5
-expect(WorkScale.medianSteps(stepWork).map { Int($0) } == (0..<34).map { [20, 40, 60, 80, 80][$0 / 8] }, "median steps")
-let stepImage = StatusImage.make([], work: stepWork, counts: nil, appearance: NSAppearance(named: .darkAqua)!)
-for (col, pct) in [(3, 20.0), (12, 40.0), (20, 60.0), (25, 80.0)] {  // 28+ sits under the corner number
-    let r = StatusImage.row(pct, height: Int(StatusImage.height))
-    expect(same(pixel(stepImage, col, r), StatusImage.cpuColor), "median step missing at column \(col), row \(r)")
+// Load average: the first count starts it, then it forgets the past over 1, 5 and 15 minutes.
+func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.01 }
+var load = WorkLoad(count: 0, at: 0)
+load.add(10, at: 60)  // one minute at 10: 10 × (1 − e^(−1/span))
+expect(near(load.one, 6.32) && near(load.five, 1.81) && near(load.fifteen, 0.64), "load after a minute: \(load.text)")
+expect(load.text == "6.3 · 1.8 · 0.6", "load text \(load.text)")
+// Sixty one-second readings land where one one-minute reading does.
+var fine = WorkLoad(count: 0, at: 0)
+for t in 1...60 { fine.addLive(10, at: Double(t)) }
+expect(near(fine.one, load.one) && near(fine.fifteen, load.fifteen), "one-second readings: \(fine.text)")
+// Old readings change nothing, and a long gap is left for the hub's rows.
+var again = load
+again.add(99, at: 60); again.add(99, at: 30); again.addLive(99, at: 61 + WorkLoad.liveGap)
+expect(again == load, "old or late reading changed the load: \(again.text)")
+// A minute's point on the line is fixed by its first reading.
+let pinned = load.history[1]
+load.add(0, at: 90)
+expect(load.history[1] == pinned && load.fifteen != pinned, "a finished point changed")
+// The hub's rows come newest first, and offering them again changes nothing. 2026-12-25, when ten
+// sessions ran and the old 16-minute median said 2.
+let counts = [3, 1, 1, 1, 2, 1, 3, 3, 10, 10, 10].map(Double.init)
+let hubRows = counts.enumerated().map {
+    CustomStatsRecord(id: "", system: "", stats: ["agent_sessions_working": $0.element],
+                      created: String(format: "2026-12-25 04:%02d:19.356Z", 19 + $0.offset))
 }
-// The corner number is the newest block's median (4 here), not the whole graph's (3).
-expect(WorkScale.latestMedian(stepWork) == 4 && WorkScale.summary(stepWork.map(\.count)).median == 3, "latest median")
+let hubLoad = WorkLoad.extended(nil, by: hubRows.reversed())!
+expect(Int(hubLoad.one.rounded()) == 10, "1-minute load \(hubLoad.text)")
+expect(WorkLoad.extended(hubLoad, by: hubRows.reversed()) == hubLoad, "the same rows changed the load")
+expect(hubLoad.history.count == counts.count, "one point per minute, got \(hubLoad.history.count)")
+// Working sessions come with the live feed.
+expect(LivePoint.decode(#"{"stats":{"cpu":1,"mp":2,"cm":{"agent_sessions_working":7}}}"#)?.working == 7, "live working count")
+// A column takes its last minute's load, and a minute without one leaves a hole, not a zero.
+let loaded = WorkScale.columns(perMinute: workLater, load: [29_892_050: 1, 29_892_051: 2])
+expect(loaded.map(\.load) == [2, nil], "column loads \(loaded.map(\.load))")
+// The line sits at the load's row in cyan, and the corner shows the 1-minute load it is given.
+let lineWork = (0..<34).map { WorkScale.Column(minute: 29_000_000 + 2 * $0, byAgent: only(.opencode, 4), load: $0 == 14 ? nil : $0 < 14 ? 1 : 2) }
+let lineImage = StatusImage.make([], work: lineWork, load: 4.4, counts: nil, appearance: NSAppearance(named: .darkAqua)!)
+for (col, pct) in [(3, 20.0), (12, 20.0), (20, 40.0), (25, 40.0)] {
+    let r = StatusImage.row(pct, height: Int(StatusImage.height))
+    expect(same(pixel(lineImage, col, r), StatusImage.cpuColor), "load line missing at column \(col), row \(r)")
+}
+expect((0..<Int(StatusImage.height)).allSatisfy { !same(pixel(lineImage, 14, $0), StatusImage.cpuColor) }, "a hole in the load is drawn")
 let digit = StatusImage.labelFace.topRightPoints("4", right: StatusImage.graphWidth - 2, top: StatusImage.height - 1)
-expect(digit.allSatisfy { pixel(stepImage, $0.0, $0.1).brightnessComponent > 0.85 }, "corner number is not the latest median")
-// A new column scrolls the steps one pixel and changes no finished block's step.
-let stepLater = Array((stepWork + [WorkScale.Column(minute: stepWork.last!.minute + 2, byAgent: only(.opencode, 4))]).suffix(34))
-expect(Array(WorkScale.medianSteps(stepLater).prefix(33)) == Array(WorkScale.medianSteps(stepWork).suffix(33)),
-       "finished median steps changed when a new column arrived")
+expect(digit.allSatisfy { pixel(lineImage, $0.0, $0.1).brightnessComponent > 0.85 }, "corner number is not the 1-minute load")
 // Out-of-range pressure never traps: huge values clamp to critical, NaN and negatives draw grey.
 expect(StatusImage.memColor(1e300) === StatusImage.pressureColors[2] && StatusImage.memColor(.infinity) === StatusImage.memColor(.nan),
        "out-of-range pressure")

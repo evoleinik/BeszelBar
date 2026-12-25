@@ -27,6 +27,14 @@ final class AppState {
     /// Working sessions summed across systems, one mean per two-minute graph column, oldest first.
     var workHistory: [WorkScale.Column] = []
     private var workHistoryKey = ""
+    /// Working sessions as a load average, per system. Kept across refreshes and carried on by the live feed.
+    var workLoads: [String: WorkLoad] = [:]
+
+    /// The 1-minute load of every system with agents, or nil before the first hub rows.
+    var currentLoad: Double? {
+        let loads = agentStats.keys.compactMap { workLoads[$0]?.one }
+        return loads.isEmpty ? nil : loads.reduce(0, +)
+    }
     var isLoading = false
     var errorMessage: String?
     var isConfigured = false
@@ -195,9 +203,12 @@ final class AppState {
             let key = latest.sorted().joined(separator: ",")
             if key != workHistoryKey {
                 var perMinute: [String: [Double]] = [:]
+                var load: [Int: Double] = [:]
                 for id in mapped.keys {
                     let rows = (try? await service.fetchCustomStatsHistory(
                         systemID: id, limit: Int(StatusImage.graphWidth) * WorkScale.minutesPerColumn)) ?? []
+                    workLoads[id] = WorkLoad.extended(workLoads[id], by: rows)
+                    load.merge(workLoads[id]?.history ?? [:], uniquingKeysWith: +)
                     for row in rows {
                         let minute = String((row.created ?? "").prefix(16))
                         let counts = AgentStats.workingByAgent(row.stats)
@@ -206,7 +217,7 @@ final class AppState {
                 }
                 guard !Task.isCancelled else { return }
                 workHistoryKey = key
-                workHistory = WorkScale.columns(perMinute: perMinute)
+                workHistory = WorkScale.columns(perMinute: perMinute, load: load)
             }
         }
     }

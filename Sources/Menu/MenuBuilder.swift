@@ -25,7 +25,7 @@ enum MenuBuilder {
         for system in agentSystems {
             guard let stats = appState.agentStats[system.id] else { continue }
             let item = NSMenuItem()
-            let view = NSHostingView(rootView: AgentsMenuView(systemName: system.name, stats: stats))
+            let view = NSHostingView(rootView: AgentsMenuView(systemID: system.id, systemName: system.name, stats: stats))
             view.frame = NSRect(x: 0, y: 0, width: menuWidth, height: AgentsMenuView.height(for: stats))
             item.view = view
             menu.addItem(item)

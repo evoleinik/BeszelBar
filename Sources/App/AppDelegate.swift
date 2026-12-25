@@ -17,6 +17,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.statusItem = item
 
         LiveMetricsService.shared.onUpdate = { [weak self] in self?.redrawStatus() }
+        LiveMetricsService.shared.onWorking = { [weak self] systemID, count in
+            let state = AppState.shared
+            let shown = state.currentLoad?.rounded()
+            state.workLoads[systemID]?.addLive(count, at: Date().timeIntervalSince1970)
+            if state.currentLoad?.rounded() != shown { self?.redrawStatus() }
+        }
         AppState.shared.loadSystems()
         RefreshService.shared.start()
         startObserving()
@@ -83,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                    accessibilityDescription: "BeszelBar")
             button.image?.size = NSSize(width: 18, height: 18)
         } else {
-            button.image = StatusImage.make(graphs, work: work, counts: counts, appearance: button.effectiveAppearance)
+            button.image = StatusImage.make(graphs, work: work, load: appState.currentLoad, counts: counts, appearance: button.effectiveAppearance)
         }
         button.attributedTitle = StatusTitle.make(alerts: alertCount)
         var tip = systems.compactMap { system -> String? in

@@ -10,6 +10,7 @@ enum StatusColors {
 /// The Agents section: who needs you, which of your turns have waited longest, then how busy the
 /// agents are, one coloured row per agent, and how many sessions are stale. Hover a row for what its status means.
 struct AgentsMenuView: View {
+    let systemID: String
     let systemName: String
     let stats: AgentStats
 
@@ -18,7 +19,7 @@ struct AgentsMenuView: View {
     static let shownTurns = 5
 
     static func height(for stats: AgentStats) -> CGFloat {
-        var rows: CGFloat = 5  // needs you, your turn, working, stale, runaway
+        var rows: CGFloat = 6  // needs you, your turn, working, load, stale, runaway
         if stats.ollamaUp != nil { rows += 1 }
         rows += CGFloat(CodingAgent.allCases.count)
         var captions = CGFloat(stats.needsYouSessions.count + min(stats.yourTurnSessions.count, shownTurns))
@@ -50,6 +51,9 @@ struct AgentsMenuView: View {
             }
             row("W · Working", "\(stats.working)",
                 help: "Mid-turn: thinking or running a tool. The work graph stacks the agents over the last 68 minutes.")
+            // Read here, so it stays live while the menu is open.
+            row("Load, 1 · 5 · 15 min", AppState.shared.workLoads[systemID]?.text ?? "–",
+                help: "Working sessions averaged like a Unix load average. The graph's number is the 1-minute load, its cyan line the 15-minute load.")
             ForEach(Array(zip(CodingAgent.allCases, stats.workingByAgent)), id: \.0) { agent, count in
                 agentRow(agent, count)
             }

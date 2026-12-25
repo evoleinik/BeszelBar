@@ -1,11 +1,13 @@
 import Foundation
 
 /// One live reading for a system: CPU and memory use, in percent, and memory pressure
-/// (0 normal, 1 warning, 2 critical) when the machine runs mem-pressure.sh.
+/// (0 normal, 1 warning, 2 critical) when the machine runs mem-pressure.sh, and working agent
+/// sessions when it runs agent-exporter.
 struct LivePoint: Equatable {
     let cpu: Double
     let mem: Double
     var pressure: Double? = nil
+    var working: Double? = nil
 
     static let pressureKey = "memory_pressure_level"
 
@@ -22,7 +24,8 @@ struct LivePoint: Equatable {
     static func decode(_ json: String) -> LivePoint? {
         guard let message = try? JSONDecoder().decode(Message.self, from: Data(json.utf8)),
               let cpu = message.stats?.cpu, let mem = message.stats?.mp else { return nil }
-        return LivePoint(cpu: cpu, mem: mem, pressure: message.stats?.cm?[pressureKey])
+        return LivePoint(cpu: cpu, mem: mem, pressure: message.stats?.cm?[pressureKey],
+                         working: message.stats?.cm?[WorkLoad.workingKey])
     }
 
     /// The hub's one-minute rows as points, oldest first. Pressure joins by minute, the first 16
@@ -160,6 +163,8 @@ final class LiveMetricsService {
 
     private(set) var history: [String: [LivePoint]] = [:]
     var onUpdate: (() -> Void)?
+    /// Called about once a second with a system's working agent sessions, never averaged.
+    var onWorking: ((_ systemID: String, _ count: Double) -> Void)?
 
     typealias TokenProvider = @Sendable (_ refresh: Bool) async throws -> String
 
@@ -235,6 +240,7 @@ final class LiveMetricsService {
     }
 
     private func append(_ reading: LivePoint, for systemID: String) {
+        if let working = reading.working { onWorking?(systemID, working) }
         var bucket = buckets[systemID] ?? ReadingBucket(window: Self.window)
         let averaged = bucket.add(reading, at: Date().timeIntervalSince1970)
         buckets[systemID] = bucket

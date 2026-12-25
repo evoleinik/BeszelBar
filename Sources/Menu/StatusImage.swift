@@ -5,34 +5,20 @@ enum WorkScale {
     /// The graph's top, in sessions: at least 5, or the hour's peak rounded up.
     static func top(_ counts: [Double]) -> Int { max(5, Int((counts.max() ?? 0).rounded(.up))) }
 
-    struct Summary: Equatable {
-        let max: Int
-        let median: Int
-        let now: Int
-    }
-
-    /// The hour's peak, median and latest working-session counts.
-    static func summary(_ counts: [Double]) -> Summary {
-        let sorted = counts.sorted()
-        guard let last = counts.last, !sorted.isEmpty else { return Summary(max: 0, median: 0, now: 0) }
-        let mid = sorted.count / 2
-        let median = sorted.count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
-        return Summary(max: Int(sorted.last!.rounded()), median: Int(median.rounded()), now: Int(last.rounded()))
-    }
-
     static func percent(_ counts: [Double]) -> [Double] {
         let t = Double(top(counts))
         return counts.map { $0 / t * 100 }
     }
 
     static let minutesPerColumn = 2
-    static let minutesPerBlock = 16  // one median step; 68 minutes on screen shows 4 and a sliver
 
-    /// One column of the work graph: when it starts (minutes since 1970, UTC) and its mean count
-    /// per agent, in CodingAgent's order.
+    /// One column of the work graph: when it starts (minutes since 1970, UTC), its mean count
+    /// per agent in CodingAgent's order, and the load.
     struct Column: Equatable {
         let minute: Int
         let byAgent: [Double]
+        /// The 15-minute load, drawn as the cyan line. Nil where it is not known.
+        var load: Double? = nil
         var count: Double { byAgent.reduce(0, +) }
     }
 
@@ -46,8 +32,9 @@ enum WorkScale {
 
     /// Per-minute counts ("2026-11-01 08:52", UTC -> sessions per agent) as one mean per two-minute column,
     /// oldest first, one per graph column. Columns start on even minutes, so a finished column
-    /// never changes as new minutes arrive.
-    static func columns(perMinute: [String: [Double]]) -> [Column] {
+    /// never changes as new minutes arrive. `load` is the 15-minute load per minute since 1970; a column
+    /// takes its last minute's.
+    static func columns(perMinute: [String: [Double]], load: [Int: Double] = [:]) -> [Column] {
         var minutes: [Int: [[Double]]] = [:]
         for (key, counts) in perMinute {
             guard let date = minuteFormat.date(from: String(key.prefix(16))) else { continue }
@@ -58,26 +45,8 @@ enum WorkScale {
             let rows = minutes[start]!
             return Column(minute: start, byAgent: CodingAgent.allCases.indices.map { agent in
                 rows.reduce(0) { $0 + $1[agent] } / Double(rows.count)
-            })
+            }, load: (start..<start + minutesPerColumn).compactMap { load[$0] }.last)
         }
-    }
-
-    /// For each column, the median of its 16-minute block, in percent of the graph's top. Blocks
-    /// are fixed in clock time, so a finished step never moves or changes. Each step uses the same
-    /// rounded median as the corner number does for the whole graph.
-    /// The median of the newest 16-minute block, the number in the graph's corner. It matches the
-    /// last step of the cyan line.
-    static func latestMedian(_ columns: [Column]) -> Int {
-        guard let last = columns.last else { return 0 }
-        let block = last.minute / minutesPerBlock
-        return summary(columns.filter { $0.minute / minutesPerBlock == block }.map(\.count)).median
-    }
-
-    static func medianSteps(_ columns: [Column]) -> [Double] {
-        let t = Double(top(columns.map(\.count)))
-        var blocks: [Int: [Double]] = [:]
-        for c in columns { blocks[c.minute / minutesPerBlock, default: []].append(c.count) }
-        return columns.map { Double(summary(blocks[$0.minute / minutesPerBlock]!).median) / t * 100 }
     }
 }
 
@@ -171,7 +140,7 @@ enum StatusImage {
         attentionLayout(counts).last.map { $0.x + $0.width } ?? 0
     }
 
-    static func make(_ graphs: [StatusGraph], work: [WorkScale.Column]?, counts: StatusCounts?, appearance: NSAppearance) -> NSImage {
+    static func make(_ graphs: [StatusGraph], work: [WorkScale.Column]?, load: Double? = nil, counts: StatusCounts?, appearance: NSAppearance) -> NSImage {
         let height = Self.height
         let machines = width(for: graphs.count)
         let workWidth: CGFloat = work == nil ? 0 : (machines > 0 ? spacing : 0) + graphWidth
@@ -193,14 +162,14 @@ enum StatusImage {
                     let start = machines > 0 ? machines + spacing : 0
                     let box = NSRect(x: start, y: 0, width: graphWidth, height: height)
                     pixelBox(box)
-                    let counts = work.map(\.count)
-                    drawGrid(top: WorkScale.top(counts), in: box)
-                    pixelStacks(work, top: WorkScale.top(counts), in: box)
-                    // The median of each 16-minute block as a cyan step line, the CPU lines' colour.
-                    pixelLine(WorkScale.medianSteps(work), in: box, color: cpuColor)
+                    let top = WorkScale.top(work.map(\.count))
+                    drawGrid(top: top, in: box)
+                    pixelStacks(work, top: top, in: box)
+                    // The 15-minute load, in the CPU lines' colour.
+                    pixelLine(work.map { $0.load.map { $0 / Double(top) * 100 } }, in: box, color: cpuColor)
                     pixelBox(box, color: nil)
                     drawLabel("W", inside: box)
-                    drawScale("\(WorkScale.latestMedian(work))", in: box)
+                    if let load { drawScale("\(Int(load.rounded()))", in: box) }
                 }
                 if let counts {
                     for item in attentionLayout(counts) {
@@ -253,15 +222,16 @@ enum StatusImage {
         NSGraphicsContext.restoreGraphicsState()
     }
 
-    /// A stepped line: one pixel per column, joined to the previous column by a vertical run.
-    private static func pixelLine(_ values: [Double], in box: NSRect, color: NSColor) {
+    /// A stepped line: one pixel per column, joined to the previous column by a vertical run. A nil
+    /// leaves its column empty.
+    private static func pixelLine(_ values: [Double?], in box: NSRect, color: NSColor) {
         let cols = columns(values, count: Int(box.width))
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current?.shouldAntialias = false
         color.setFill()
         var previous: Int?
         for (col, value) in cols.enumerated() {
-            guard let value else { previous = nil; continue }
+            guard let value = value ?? nil else { previous = nil; continue }
             let y = row(value, height: Int(box.height))
             let low = min(y, previous ?? y), high = max(y, previous ?? y)
             NSRect(x: box.minX + CGFloat(col), y: box.minY + CGFloat(low), width: 1, height: CGFloat(high - low + 1)).fill()
@@ -337,7 +307,7 @@ enum StatusImage {
                        light: labelLight, outline: labelDark)
     }
 
-    /// The work graph's median in its top-right corner.
+    /// The 1-minute load in the work graph's top-right corner.
     private static func drawScale(_ text: String, in box: NSRect) {
         PixelFont.draw(labelFace.topRightPoints(text, right: box.maxX - 2, top: box.maxY - 1),
                        light: labelLight, outline: labelDark)

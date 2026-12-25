@@ -15,7 +15,9 @@ codesign --force --deep --options runtime -s - \
 codesign -dr - "$app" 2>&1 | grep -q 'identifier "com.nohitdev.BeszelBar"' \
   || { echo "signing rule not applied" >&2; exit 1; }
 pkill -x BeszelBar || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x BeszelBar >/dev/null || break; sleep 0.5; done
 rm -rf ~/Applications/BeszelBar.app
 cp -R "$app" ~/Applications/
-open ~/Applications/BeszelBar.app
+# Right after the old app quits, macOS can refuse the launch with error -600, so try once more.
+open ~/Applications/BeszelBar.app || { sleep 2; open ~/Applications/BeszelBar.app; }
 echo "installed $(codesign -dr - ~/Applications/BeszelBar.app 2>&1 | tail -1)"

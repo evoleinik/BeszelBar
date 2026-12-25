@@ -26,9 +26,13 @@ let perAgent: [[Double]] = [
     [0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
 ]
 let sessions = (0..<34).map { i in perAgent.map { $0[i] } }
-let first = 29_892_048 + 4  // two columns into a 16-minute block, as a live graph usually is
-let work = sessions.enumerated().map { WorkScale.Column(minute: first + 2 * $0.offset, byAgent: $0.element) }
-let item = StatusImage.make(graphs, work: work, counts: StatusCounts(working: 4, needsYou: 1, yourTurn: 18, stale: 104),
+let first = 29_892_052
+var load = WorkLoad(count: 2, at: 0)
+let work = sessions.enumerated().map { i, counts -> WorkScale.Column in
+    load.add(counts.reduce(0, +), at: Double(i + 1) * 120)
+    return WorkScale.Column(minute: first + 2 * i, byAgent: counts, load: load.fifteen)
+}
+let item = StatusImage.make(graphs, work: work, load: load.one, counts: StatusCounts(working: 4, needsYou: 1, yourTurn: 18, stale: 104),
                             appearance: NSAppearance(named: .darkAqua)!)
 let menuBar = NSColor(srgbRed: 0.13, green: 0.13, blue: 0.14, alpha: 1)
 

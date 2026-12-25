@@ -63,6 +63,69 @@ enum CodingAgent: String, CaseIterable {
     }
 }
 
+/// How many sessions have been working lately, as a Unix load average: three averages that forget
+/// the past over 1, 5 and 15 minutes. The hub's one-minute rows start it and live readings carry it on.
+struct WorkLoad: Equatable {
+    static let workingKey = "agent_sessions_working"
+    /// A longer gap than this (sleep, a lost feed) is left for the hub's rows to fill.
+    static let liveGap = 150.0
+    private static let keptMinutes = 90  // more than the work graph shows
+
+    private(set) var one: Double
+    private(set) var five: Double
+    private(set) var fifteen: Double
+    /// The 15-minute load as each minute began (minutes since 1970). Never changed once written,
+    /// so the graph's line scrolls and is not redrawn.
+    private(set) var history: [Int: Double]
+    private var last: Double
+
+    /// Starts at the first count seen, at `time` in seconds since 1970.
+    init(count: Double, at time: Double) {
+        (one, five, fifteen, last) = (count, count, count, time)
+        history = [Int(time) / 60: count]
+    }
+
+    /// Takes the count seen at `time`. One no newer than the last is ignored, so the hub's rows can
+    /// be offered again and again.
+    mutating func add(_ count: Double, at time: Double) {
+        guard time > last else { return }
+        let minutes = (time - last) / 60
+        func moved(_ load: Double, over span: Double) -> Double { count + (load - count) * exp(-minutes / span) }
+        (one, five, fifteen, last) = (moved(one, over: 1), moved(five, over: 5), moved(fifteen, over: 15), time)
+        let minute = Int(time) / 60
+        if history[minute] == nil {
+            history[minute] = fifteen
+            history = history.filter { $0.key > minute - Self.keptMinutes }
+        }
+    }
+
+    mutating func addLive(_ count: Double, at time: Double) {
+        if time - last <= Self.liveGap { add(count, at: time) }
+    }
+
+    /// "9.6 · 5.6 · 3.0"
+    var text: String { String(format: "%.1f · %.1f · %.1f", one, five, fifteen) }
+
+    private static let rowFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f
+    }()
+
+    /// Carries `load` through the hub's rows, given newest first as the hub sends them.
+    static func extended(_ load: WorkLoad?, by rows: [CustomStatsRecord]) -> WorkLoad? {
+        var load = load
+        for row in rows.reversed() {
+            guard let count = row.stats[workingKey],
+                  let time = rowFormat.date(from: String((row.created ?? "").prefix(19)))?.timeIntervalSince1970 else { continue }
+            if load == nil { load = WorkLoad(count: count, at: time) } else { load!.add(count, at: time) }
+        }
+        return load
+    }
+}
+
 /// Coding-agent metrics written by agent-exporter and stored by Beszel as custom metrics.
 /// Every session is in exactly one status, so the four counts add up to all sessions.
 struct AgentStats: Equatable {
@@ -95,7 +158,7 @@ struct AgentStats: Equatable {
     /// other, which is all of it when the exporter is too old to send the split.
     static func workingByAgent(_ stats: [String: Double]) -> [Double] {
         let named = CodingAgent.allCases.dropLast().map { stats["agent_working_sessions_" + $0.rawValue] ?? 0 }
-        return named + [max(0, (stats["agent_sessions_working"] ?? 0) - named.reduce(0, +))]
+        return named + [max(0, (stats[WorkLoad.workingKey] ?? 0) - named.reduce(0, +))]
     }
 
     /// Returns nil when the record holds no agent-exporter series.
@@ -103,7 +166,7 @@ struct AgentStats: Equatable {
         guard stats.keys.contains(where: { $0.hasPrefix("agent_") }) else { return nil }
         var s = AgentStats()
         func int(_ key: String) -> Int { Int((stats[key] ?? 0).rounded()) }
-        s.working = int("agent_sessions_working")
+        s.working = int(WorkLoad.workingKey)
         s.workingByAgent = workingByAgent(stats).map { Int($0.rounded()) }
         s.needsYou = int("agent_sessions_needs_you")
         s.yourTurn = int("agent_sessions_your_turn")
