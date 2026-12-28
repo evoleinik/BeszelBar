@@ -82,6 +82,8 @@ enum StatusImage {
     static func agentColor(_ agent: CodingAgent) -> NSColor { agentColors[agent]! }
     private static let agentColors: [CodingAgent: NSColor] = [
         .claude: NSColor(srgbRed: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255, alpha: 1),    // orange
+        .chatgpt: NSColor(srgbRed: 0x2E / 255, green: 0x6B / 255, blue: 0xE6 / 255, alpha: 1),   // blue
+        .google: NSColor(srgbRed: 0xE8 / 255, green: 0xC3 / 255, blue: 0x3F / 255, alpha: 1),    // yellow
         .codex: NSColor(srgbRed: 0x35 / 255, green: 0xB3 / 255, blue: 0x7E / 255, alpha: 1),     // green
         .opencode: NSColor(srgbRed: 0x80 / 255, green: 0x78 / 255, blue: 0xDE / 255, alpha: 1),  // purple
         .pi: NSColor(srgbRed: 0xE5 / 255, green: 0x6B / 255, blue: 0xA8 / 255, alpha: 1),        // pink

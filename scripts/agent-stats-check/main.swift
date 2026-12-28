@@ -8,7 +8,7 @@ func expect(_ ok: Bool, _ message: String) {
 }
 
 let sample: [String: Double] = [
-    "agent_sessions_working": 9, "agent_working_sessions_claude": 2, "agent_working_sessions_codex": 1,
+    "agent_sessions_working": 13, "agent_working_sessions_claude": 2, "agent_working_sessions_chatgpt": 3, "agent_working_sessions_google": 1, "agent_working_sessions_codex": 1,
     "agent_working_sessions_opencode": 4, "agent_working_sessions_gemini": 2, "agent_sessions_needs_you": 2, "agent_sessions_your_turn": 21,
     "agent_sessions_stale": 106, "agent_needs_you_longest_seconds": 3798,
     "agent_needs_you_session_seconds_input_dmarc_reports_mail": 3798,
@@ -23,9 +23,9 @@ let sample: [String: Double] = [
     "ollama_up": 1, "ollama_models_loaded": 0,
 ]
 if let s = AgentStats.parse(sample) {
-    expect((s.working, s.needsYou, s.yourTurn, s.stale) == (9, 2, 21, 106), "statuses")
-    expect(s.workingByAgent == [2, 1, 4, 0, 2], "Gemini counts as other: \(s.workingByAgent)")
-    expect(s.total == 138, "four statuses sum to all sessions: \(s.total)")
+    expect((s.working, s.needsYou, s.yourTurn, s.stale) == (13, 2, 21, 106), "statuses")
+    expect(s.workingByAgent == [2, 3, 1, 1, 4, 0, 2], "Gemini counts as other: \(s.workingByAgent)")
+    expect(s.total == 142, "four statuses sum to all sessions: \(s.total)")
     expect(s.yourTurnSessions.map(\.name) == ["Azure spending discussion", "dmarc reports mail"],
            "your-turn names oldest first: \(s.yourTurnSessions.map(\.name))")
     expect(s.needsYouSessions.map(\.name) == ["dmarc reports mail", "api keys gitignore"],
@@ -37,7 +37,7 @@ if let s = AgentStats.parse(sample) {
 } else {
     expect(false, "parse returned nil for agent metrics")
 }
-expect(AgentStats.workingByAgent(["agent_sessions_working": 3]) == [0, 0, 0, 0, 3], "an older exporter sends no split: all other")
+expect(AgentStats.workingByAgent(["agent_sessions_working": 3]) == [0, 0, 0, 0, 0, 0, 3], "an older exporter sends no split: all other")
 expect(AgentStats.parse(["cpu_usage": 3]) == nil, "a row without agent series must be nil")
 expect(AgentStats.duration(3798) == "1h 03m", "duration \(AgentStats.duration(3798))")
 

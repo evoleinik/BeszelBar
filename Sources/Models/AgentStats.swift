@@ -38,13 +38,16 @@ struct WaitingSession: Equatable, Identifiable {
 }
 
 /// The agents the work graph tells apart, from the bottom of the stack up. The raw value is the
-/// exporter's `agent` label. Everything else counts as other.
+/// exporter's `agent` label. ChatGPT and Google are Claude Code chats that their models answer, through
+/// a gateway. Everything else counts as other.
 enum CodingAgent: String, CaseIterable {
-    case claude, codex, opencode, pi, other
+    case claude, chatgpt, google, codex, opencode, pi, other
 
     var name: String {
         switch self {
         case .claude: return "Claude Code"
+        case .chatgpt: return "ChatGPT in Claude Code"
+        case .google: return "Google in Claude Code"
         case .codex: return "Codex"
         case .opencode: return "OpenCode"
         case .pi: return "Pi"
@@ -55,6 +58,8 @@ enum CodingAgent: String, CaseIterable {
     var symbol: String {
         switch self {
         case .claude: return "sparkles"
+        case .chatgpt: return "hurricane"
+        case .google: return "diamond"
         case .codex: return "chevron.left.forwardslash.chevron.right"
         case .opencode: return "terminal"
         case .pi: return "function"

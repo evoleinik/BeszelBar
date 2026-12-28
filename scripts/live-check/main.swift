@@ -192,16 +192,16 @@ func purple(_ c: NSColor) -> Bool { c.alphaComponent > 0.9 && c.blueComponent > 
 expect(purple(pixel(busyWork, 10, 0)), "work bar must reach the bottom row, got \(pixel(busyWork, 10, 0))")
 expect(!purple(pixel(idleWork, 10, 0)), "zero sessions must draw no bar")
 // Agents stack in one fixed order, each in its own colour, and the stack is as tall as their sum.
-// One session each: the graph's top is 5, so each layer is a fifth of the box. Column 14 is clear
+// One session each, so the layers share the box evenly. Column 14 is clear
 // of the W label and the corner number.
-let mixed = StatusImage.make([], work: (0..<34).map { WorkScale.Column(minute: 29_000_000 + 2 * $0, byAgent: [1, 1, 1, 1, 1]) },
+let mixed = StatusImage.make([], work: (0..<34).map { WorkScale.Column(minute: 29_000_000 + 2 * $0, byAgent: CodingAgent.allCases.map { _ in 1 }) },
                              counts: nil, appearance: NSAppearance(named: .darkAqua)!)
 for (i, agent) in CodingAgent.allCases.enumerated() {
-    let y = StatusImage.row(Double(i) * 20 + 10, height: Int(StatusImage.height))
+    let y = StatusImage.row((Double(i) + 0.5) / Double(CodingAgent.allCases.count) * 100, height: Int(StatusImage.height))
     expect(same(pixel(mixed, 14, y), StatusImage.agentColor(agent)), "\(agent) layer, got \(pixel(mixed, 14, y))")
 }
 // An agent with no sessions leaves no gap: Codex alone starts at the bottom row and Pi sits on it.
-let pair = StatusImage.make([], work: (0..<34).map { WorkScale.Column(minute: 29_000_000 + 2 * $0, byAgent: [0, 1, 0, 2, 0]) },
+let pair = StatusImage.make([], work: (0..<34).map { WorkScale.Column(minute: 29_000_000 + 2 * $0, byAgent: CodingAgent.allCases.map { $0 == .codex ? 1 : $0 == .pi ? 2 : 0 }) },
                             counts: nil, appearance: NSAppearance(named: .darkAqua)!)
 let codexTop = StatusImage.row(20, height: Int(StatusImage.height))
 expect(same(pixel(pair, 10, 0), StatusImage.agentColor(.codex)) && same(pixel(pair, 10, codexTop), StatusImage.agentColor(.codex)),
@@ -219,7 +219,7 @@ expect(Array(after.prefix(width - 1)) == Array(before.suffix(width - 1)) && afte
 // Work columns are two fixed minutes each: a new minute never changes a finished column.
 let workMinutes = ["2026-11-01 08:50": only(.claude, 2), "2026-11-01 08:51": only(.codex, 4), "2026-11-01 08:52": only(.claude, 6)]
 expect(WorkScale.columns(perMinute: workMinutes).map(\.count) == [3, 6], "work columns \(WorkScale.columns(perMinute: workMinutes))")
-expect(WorkScale.columns(perMinute: workMinutes)[0].byAgent == [1, 2, 0, 0, 0], "each agent averages on its own")
+expect(WorkScale.columns(perMinute: workMinutes)[0].byAgent == CodingAgent.allCases.map { $0 == .claude ? 1 : $0 == .codex ? 2 : 0 }, "each agent averages on its own")
 expect(WorkScale.columns(perMinute: workMinutes).map(\.minute) == [29_892_050, 29_892_052], "column start minutes (UTC)")
 var workLater = workMinutes; workLater["2026-11-01 08:53"] = only(.claude, 10)
 expect(WorkScale.columns(perMinute: workLater).map(\.count) == [3, 8], "a new minute only changes the newest column")
